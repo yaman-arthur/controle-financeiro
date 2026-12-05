@@ -7,4 +7,7 @@ export const firebaseConfig = {
   appId: "1:685755365645:web:bcd818531c2f8bf1cf9844"
 };
 
-export const ALLOWED_EMAIL = "yaman.arthur@gmail.com";
+export const ALLOWED_EMAILS = [
+  "yaman.arthur@gmail.com",
+  "kiararangel2001@gmail.com"
+];
