@@ -24,6 +24,50 @@
       .no-print { display: none !important; }
       body { background: white !important; color: black !important; }
     }
+    /* Animações suaves do Mascote Cinnamoroll */
+    @keyframes cinnaFloat {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-7px); }
+    }
+    @keyframes cinnaBounce {
+      0%, 100% { transform: translateY(0px) scale(1); }
+      40% { transform: translateY(-10px) scale(1.03); }
+      60% { transform: translateY(-6px) scale(1.01); }
+    }
+    @keyframes cinnaWorried {
+      0%, 100% { transform: translateX(0px) rotate(0deg); }
+      25% { transform: translateX(-2px) rotate(-1.5deg); }
+      75% { transform: translateX(2px) rotate(1.5deg); }
+    }
+    @keyframes cinnaEarLeft {
+      0%, 100% { transform: rotate(0deg); }
+      50% { transform: rotate(-6deg); }
+    }
+    @keyframes cinnaEarRight {
+      0%, 100% { transform: rotate(0deg); }
+      50% { transform: rotate(6deg); }
+    }
+    @keyframes cinnaSparkle {
+      0%, 100% { opacity: 0.35; transform: scale(0.85); }
+      50% { opacity: 1; transform: scale(1.15); }
+    }
+    @keyframes cinnaCloud {
+      0%, 100% { transform: translateX(0px); }
+      50% { transform: translateX(4px); }
+    }
+    @keyframes cinnaPop {
+      0% { transform: scale(0.95); opacity: 0.7; }
+      60% { transform: scale(1.03); opacity: 1; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    .anim-float { animation: cinnaFloat 3.4s ease-in-out infinite; }
+    .anim-bounce { animation: cinnaBounce 2.2s ease-in-out infinite; }
+    .anim-worried { animation: cinnaWorried 1.8s ease-in-out infinite; }
+    .anim-ear-l { transform-origin: 72px 72px; animation: cinnaEarLeft 2.8s ease-in-out infinite; }
+    .anim-ear-r { transform-origin: 148px 72px; animation: cinnaEarRight 2.8s ease-in-out infinite; }
+    .anim-sparkle { transform-box: fill-box; transform-origin: center; animation: cinnaSparkle 2s ease-in-out infinite; }
+    .anim-cloud { animation: cinnaCloud 4.5s ease-in-out infinite; }
+    .anim-pop { animation: cinnaPop 0.35s ease-out; }
   </style>
 </head>
 <body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 min-h-screen antialiased">
@@ -256,10 +300,19 @@
     const WORKSPACE_COL = "workspaces";
     const WORKSPACE_ID = "meu-controle";
 
+    // Categorias atualizadas + mapa de migração para preservar histórico sem duplicar
+    const CATEGORY_MIGRATION_MAP = {
+      "Restaurantes e delivery": "Restaurantes e Delivery",
+      "Saúde e farmácia": "Saúde e Farmácia",
+      "Compras pessoais": "Compras Pessoais",
+      "Vestuário": "Roupas"
+    };
+    const normalizeCategory = (cat) => CATEGORY_MIGRATION_MAP[cat] || cat;
+
     const DEFAULT_CATEGORIES = [
-      "Alimentação", "Supermercado", "Restaurantes e delivery", "Transporte",
-      "Saúde e farmácia", "Lazer", "Compras pessoais", "Assinaturas",
-      "Vestuário", "Educação", "Serviços", "Outros"
+      "Alimentação", "Supermercado", "Restaurantes e Delivery", "Transporte",
+      "Saúde e Farmácia", "Lazer", "Compras Pessoais", "Assinaturas",
+      "Roupas", "Educação", "Serviços", "Outros"
     ];
 
     const DEFAULT_SETTINGS = {
@@ -269,10 +322,16 @@
       closingDay: 25,
       dueDay: 5,
       manualLimitAdjustmentCents: 0,
+      mascotThresholds: {
+        veryHappyMax: 50,
+        happyMax: 70,
+        neutralMax: 85,
+        worriedMax: 100
+      },
       categoryBudgets: {
-        "Alimentação": 30000, "Supermercado": 20000, "Restaurantes e delivery": 10000,
-        "Transporte": 15000, "Saúde e farmácia": 10000, "Lazer": 22500,
-        "Compras pessoais": 15000, "Assinaturas": 7500, "Vestuário": 5000,
+        "Alimentação": 30000, "Supermercado": 20000, "Restaurantes e Delivery": 10000,
+        "Transporte": 15000, "Saúde e Farmácia": 10000, "Lazer": 22500,
+        "Compras Pessoais": 15000, "Assinaturas": 7500, "Roupas": 5000,
         "Educação": 5000, "Serviços": 5000, "Outros": 5000
       }
     };
@@ -287,7 +346,8 @@
       payments: [],
       goals: [],
       filters: { search: "", category: "", type: "" },
-      charts: {}
+      charts: {},
+      migratedCategories: false
     };
 
     // Utilitários financeiros (centavos -> BRL)
@@ -305,7 +365,6 @@
       return `${names[Number(m) - 1]}/${y}`;
     };
 
-    // Calcula competência da 1ª parcela conforme dia de fechamento e vencimento
     function getFirstCompetence(purchaseDateIso, closingDay, dueDay) {
       const [y, m, d] = purchaseDateIso.split("-").map(Number);
       let offset = 0;
@@ -314,7 +373,6 @@
       return addMonthsYM(`${y}-${String(m).padStart(2, "0")}`, offset);
     }
 
-    // Divide centavos exatamente sem perder R$ 0,01
     function splitCents(totalCents, count) {
       const base = Math.floor(totalCents / count);
       const remainder = totalCents % count;
@@ -342,9 +400,11 @@
       const futureTotal = futureInst.reduce((acc, i) => acc + i.amountCents, 0);
 
       const now = new Date();
+      const isCurrentMonth = state.selectedMonth === now.toISOString().slice(0, 7);
       const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
       const dayOfMonth = now.getDate();
       const daysElapsedPct = (dayOfMonth / daysInMonth) * 100;
+      const paceDiff = isCurrentMonth ? (budgetPct - daysElapsedPct) : 0;
       const remainingDays = Math.max(1, daysInMonth - dayOfMonth + 1);
       const dailyRecommended = Math.max(0, refBudget - monthExpenses) / remainingDays;
 
@@ -353,7 +413,15 @@
       const daysToDue = Math.ceil((nextDue - now) / (1000 * 60 * 60 * 24));
 
       const byCategory = {};
-      monthInst.forEach(i => { byCategory[i.category] = (byCategory[i.category] || 0) + i.amountCents; });
+      monthInst.forEach(i => {
+        const cat = normalizeCategory(i.category);
+        byCategory[cat] = (byCategory[cat] || 0) + i.amountCents;
+      });
+
+      const hasCategoryOver = DEFAULT_CATEGORIES.some(cat => {
+        const planned = state.settings.categoryBudgets?.[cat] || 0;
+        return planned > 0 && (byCategory[cat] || 0) > planned;
+      });
 
       const alerts = [];
       let health = { status: "Saudável", color: "emerald", reasons: ["Consumo e limite dentro do planejado."] };
@@ -371,7 +439,7 @@
       if (budgetPct >= 100) {
         criticalReasons.push(`Orçamento mensal de ${fmtBRL(refBudget)} atingido (${budgetPct.toFixed(0)}%).`);
         alerts.push({ level: "critical", text: `As despesas do mês atingiram ${budgetPct.toFixed(0)}% do orçamento de referência.` });
-      } else if (budgetPct - daysElapsedPct > 15 && state.selectedMonth === now.toISOString().slice(0, 7)) {
+      } else if (paceDiff > 15) {
         warnReasons.push(`Ritmo de consumo (${budgetPct.toFixed(0)}%) acima dos dias transcorridos (${daysElapsedPct.toFixed(0)}%).`);
         alerts.push({ level: "warn", text: `Seu ritmo de consumo está acima do esperado para esta altura do mês.` });
       }
@@ -388,13 +456,177 @@
       if (criticalReasons.length) health = { status: "Crítico", color: "red", reasons: criticalReasons };
       else if (warnReasons.length) health = { status: "Atenção", color: "amber", reasons: warnReasons };
 
+      const mascot = computeMascotMood({
+        budgetPct, paceDiff, limitPct, availableLimit, futureTotal, refBudget, hasCategoryOver
+      });
+
       return {
         totalLimit, usedLimit, availableLimit, limitPct,
         refBudget, monthExpenses, budgetPct, monthInst,
         futureTotal, futureInst, daysToDue, dailyRecommended,
-        byCategory, health, alerts
+        byCategory, health, alerts, mascot
       };
     }
+
+    // Função centralizada do humor do Mascote Cinnamoroll (reutiliza indicadores sem duplicar cálculos)
+    function computeMascotMood({ budgetPct, paceDiff, limitPct, availableLimit, futureTotal, refBudget, hasCategoryOver }) {
+      const th = { ...DEFAULT_SETTINGS.mascotThresholds, ...(state.settings.mascotThresholds || {}) };
+
+      if (budgetPct > th.worriedMax || limitPct >= 90 || availableLimit <= 0) {
+        return {
+          id: "sad",
+          label: "Triste",
+          healthText: "Crítica",
+          message: "Precisamos ter mais cuidado com nosso dinheirinho...",
+          sceneText: "Descansando quietinho esperando o limite aliviar"
+        };
+      }
+      if (budgetPct > th.neutralMax || paceDiff > 25 || futureTotal > refBudget * 0.7 || limitPct >= 80) {
+        return {
+          id: "worried",
+          label: "Preocupado",
+          healthText: "Atenção",
+          message: "Ops! Estamos gastando um pouquinho rápido demais...",
+          sceneText: "Agitando as orelhinhas de olho na fatura"
+        };
+      }
+      if (budgetPct > th.happyMax || paceDiff > 12 || hasCategoryOver || limitPct >= 65) {
+        return {
+          id: "neutral",
+          label: "Neutro / Pensativo",
+          healthText: "Moderada",
+          message: "Vamos prestar um pouquinho mais de atenção aos nossos gastos?",
+          sceneText: "Pensando nos planos do mês na nuvem"
+        };
+      }
+      if (budgetPct > th.veryHappyMax) {
+        return {
+          id: "happy",
+          label: "Feliz",
+          healthText: "Boa",
+          message: "Estamos indo muito bem! Continue assim!",
+          sceneText: "Tirando uma soneca tranquila na nuvem"
+        };
+      }
+      return {
+        id: "very_happy",
+        label: "Muito feliz!",
+        healthText: "Excelente",
+        message: "Uau! Estamos cuidando muito bem do nosso dinheirinho!",
+        sceneText: "Saltitando alegremente nas nuvens"
+      };
+    }
+
+    // Ilustrações SVG animadas do Cinnamoroll (5 estados emocionais, sem emojis)
+    function renderCinnamorollSVG(moodId) {
+      const stroke = moodId === "sad" || moodId === "neutral" ? "#7C9BB0" : "#426B85";
+      const bodyAnim = moodId === "very_happy" ? "anim-bounce" : moodId === "worried" ? "anim-worried" : "anim-float";
+
+      const ears = moodId === "sad"
+        ? `<path d="M68 78 C40 88, 22 118, 30 132 C38 142, 60 120, 74 96" fill="#FFFFFF" stroke="${stroke}" stroke-width="4" stroke-linecap="round"/>
+           <path d="M152 78 C180 88, 198 118, 190 132 C182 142, 160 120, 146 96" fill="#FFFFFF" stroke="${stroke}" stroke-width="4" stroke-linecap="round"/>`
+        : moodId === "worried"
+        ? `<g class="anim-ear-l"><path d="M70 72 C46 58, 26 30, 38 22 C52 14, 70 46, 78 66" fill="#FFFFFF" stroke="${stroke}" stroke-width="4" stroke-linecap="round"/></g>
+           <g class="anim-ear-r"><path d="M150 72 C176 62, 198 54, 196 68 C194 82, 168 88, 148 84" fill="#FFFFFF" stroke="${stroke}" stroke-width="4" stroke-linecap="round"/></g>`
+        : `<g class="anim-ear-l"><path d="M72 72 C42 60, 16 64, 18 82 C20 98, 52 98, 74 88" fill="#FFFFFF" stroke="${stroke}" stroke-width="4" stroke-linecap="round"/></g>
+           <g class="anim-ear-r"><path d="M148 72 C178 60, 204 64, 202 82 C200 98, 168 98, 146 88" fill="#FFFFFF" stroke="${stroke}" stroke-width="4" stroke-linecap="round"/></g>`;
+
+      let face = "";
+      let extras = "";
+
+      if (moodId === "very_happy") {
+        face = `
+          <path d="M84 86 Q91 79 98 86" fill="none" stroke="#426B85" stroke-width="3.5" stroke-linecap="round"/>
+          <path d="M122 86 Q129 79 136 86" fill="none" stroke="#426B85" stroke-width="3.5" stroke-linecap="round"/>
+          <path d="M104 92 Q110 104 116 92 Z" fill="#F9A8D4" stroke="#426B85" stroke-width="2.5" stroke-linejoin="round"/>
+          <ellipse cx="82" cy="96" rx="8" ry="4.5" fill="#FBCFE8"/>
+          <ellipse cx="138" cy="96" rx="8" ry="4.5" fill="#FBCFE8"/>`;
+        extras = `
+          <path class="anim-sparkle" d="M44 40 L47 47 L54 50 L47 53 L44 60 L41 53 L34 50 L41 47 Z" fill="#77C5E8"/>
+          <path class="anim-sparkle" style="animation-delay:0.6s" d="M174 34 L176 40 L182 42 L176 44 L174 50 L172 44 L166 42 L172 40 Z" fill="#A8DDF5"/>
+          <circle class="anim-sparkle" style="animation-delay:1s" cx="110" cy="34" r="3.5" fill="#77C5E8"/>`;
+      } else if (moodId === "happy") {
+        face = `
+          <ellipse cx="91" cy="86" rx="4.5" ry="6" fill="#77C5E8"/>
+          <ellipse cx="129" cy="86" rx="4.5" ry="6" fill="#77C5E8"/>
+          <circle cx="92.5" cy="84" r="1.6" fill="#FFFFFF"/>
+          <circle cx="130.5" cy="84" r="1.6" fill="#FFFFFF"/>
+          <path d="M104 93 Q107 97 110 93 Q113 97 116 93" fill="none" stroke="#426B85" stroke-width="2.6" stroke-linecap="round"/>
+          <ellipse cx="82" cy="96" rx="7.5" ry="4.2" fill="#FBCFE8"/>
+          <ellipse cx="138" cy="96" rx="7.5" ry="4.2" fill="#FBCFE8"/>`;
+        extras = `
+          <g class="anim-sparkle" fill="#77C5E8" font-family="sans-serif" font-weight="700">
+            <text x="160" y="48" font-size="11">z</text>
+            <text x="170" y="38" font-size="14">Z</text>
+          </g>`;
+      } else if (moodId === "neutral") {
+        face = `
+          <ellipse cx="91" cy="86" rx="4.2" ry="5.8" fill="#77C5E8"/>
+          <ellipse cx="129" cy="86" rx="4.2" ry="5.8" fill="#77C5E8"/>
+          <path d="M105 95 Q110 95 115 95" fill="none" stroke="${stroke}" stroke-width="2.6" stroke-linecap="round"/>
+          <ellipse cx="82" cy="96" rx="7" ry="4" fill="#FBCFE8" opacity="0.8"/>
+          <ellipse cx="138" cy="96" rx="7" ry="4" fill="#FBCFE8" opacity="0.8"/>`;
+        extras = `
+          <circle class="anim-sparkle" cx="164" cy="48" r="3" fill="#A8DDF5"/>
+          <circle class="anim-sparkle" style="animation-delay:0.4s" cx="174" cy="39" r="5" fill="#CDEEFF" stroke="#77C5E8" stroke-width="1.5"/>`;
+      } else if (moodId === "worried") {
+        face = `
+          <ellipse cx="91" cy="86" rx="4.5" ry="6" fill="#FFFFFF" stroke="#77C5E8" stroke-width="2.5"/>
+          <ellipse cx="129" cy="86" rx="4.5" ry="6" fill="#FFFFFF" stroke="#77C5E8" stroke-width="2.5"/>
+          <ellipse cx="110" cy="95" rx="3.5" ry="4.5" fill="#FBCFE8" stroke="#426B85" stroke-width="2"/>
+          <ellipse cx="82" cy="96" rx="7.5" ry="4" fill="#FBCFE8"/>
+          <ellipse cx="138" cy="96" rx="7.5" ry="4" fill="#FBCFE8"/>`;
+        extras = `
+          <path class="anim-sparkle" d="M144 74 Q148 82 144 86 Q140 82 144 74 Z" fill="#A8DDF5" stroke="#426B85" stroke-width="1.5"/>
+          <path class="anim-sparkle" style="animation-delay:0.5s" d="M126 36 Q130 44 126 48 Q122 44 126 36 Z" fill="#CDEEFF" stroke="#426B85" stroke-width="1.5"/>
+          <path class="anim-sparkle" style="animation-delay:0.8s" d="M138 42 Q144 48 140 53 Q135 49 138 42 Z" fill="#CDEEFF" stroke="#426B85" stroke-width="1.5"/>`;
+      } else {
+        face = `
+          <path d="M84 76 Q90 73 96 77" fill="none" stroke="${stroke}" stroke-width="2.4" stroke-linecap="round"/>
+          <path d="M124 77 Q130 73 136 76" fill="none" stroke="${stroke}" stroke-width="2.4" stroke-linecap="round"/>
+          <ellipse cx="91" cy="88" rx="5.2" ry="6.2" fill="#77C5E8"/>
+          <ellipse cx="129" cy="88" rx="5.2" ry="6.2" fill="#77C5E8"/>
+          <circle cx="89.5" cy="85.5" r="2.2" fill="#FFFFFF"/>
+          <circle cx="127.5" cy="85.5" r="2.2" fill="#FFFFFF"/>
+          <circle cx="92.5" cy="91" r="1.2" fill="#FFFFFF"/>
+          <circle cx="130.5" cy="91" r="1.2" fill="#FFFFFF"/>
+          <path d="M105 97 Q110 92 115 97" fill="none" stroke="${stroke}" stroke-width="2.6" stroke-linecap="round"/>
+          <ellipse cx="81" cy="98" rx="7" ry="3.8" fill="#FBCFE8" opacity="0.75"/>
+          <ellipse cx="139" cy="98" rx="7" ry="3.8" fill="#FBCFE8" opacity="0.75"/>`;
+      }
+
+      return `
+        <svg viewBox="0 0 220 165" class="w-40 h-32 select-none" aria-label="Mascote Cinnamoroll">
+          <!-- Nuvem fofa de base -->
+          <g class="anim-cloud">
+            <path d="M46 144 C34 144, 28 134, 34 125 C36 116, 48 112, 58 116 C66 106, 86 106, 96 114 C108 104, 132 106, 142 116 C154 112, 170 118, 172 128 C180 132, 178 144, 166 144 Z" fill="#FFFFFF" stroke="#A8DDF5" stroke-width="3"/>
+          </g>
+          ${extras}
+          <g class="${bodyAnim}">
+            <!-- Rabinho enrolado -->
+            <path d="M134 116 C148 112, 152 126, 142 130 C136 132, 132 126, 138 122" fill="#FFFFFF" stroke="${stroke}" stroke-width="3.5" stroke-linecap="round"/>
+            <!-- Orelhas -->
+            ${ears}
+            <!-- Corpinho -->
+            <path d="M88 106 C84 124, 90 134, 110 134 C130 134, 136 124, 132 106 Z" fill="#FFFFFF" stroke="${stroke}" stroke-width="4" stroke-linejoin="round"/>
+            <!-- Patinhas -->
+            <path d="M90 112 C84 118, 92 124, 98 118" fill="#FFFFFF" stroke="${stroke}" stroke-width="3.2" stroke-linecap="round"/>
+            <path d="M130 112 C136 118, 128 124, 122 118" fill="#FFFFFF" stroke="${stroke}" stroke-width="3.2" stroke-linecap="round"/>
+            <!-- Cabeça -->
+            <ellipse cx="110" cy="84" rx="40" ry="30" fill="#FFFFFF" stroke="${stroke}" stroke-width="4"/>
+            <!-- Rosto -->
+            ${face}
+          </g>
+        </svg>`;
+    }
+
+    window.pokeMascot = () => {
+      const box = document.getElementById("cinna-avatar");
+      if (!box) return;
+      box.classList.remove("anim-pop");
+      void box.offsetWidth;
+      box.classList.add("anim-pop");
+    };
 
     // Navegação
     const PAGES = [
@@ -485,6 +717,26 @@
         red: "bg-red-500/10 text-red-500 border-red-500/20"
       };
       return `
+        <!-- CARD DO MASCOTE CINNAMOROLL -->
+        <div class="rounded-3xl p-5 sm:p-6 border shadow-sm flex flex-col sm:flex-row items-center gap-5 transition-all"
+             style="background: linear-gradient(135deg, #FFFFFF 0%, #CDEEFF 100%); border-color: #A8DDF5; color: #426B85;">
+          <div id="cinna-avatar" onclick="pokeMascot()" class="shrink-0 cursor-pointer rounded-2xl p-2" style="background: rgba(255,255,255,0.65);" title="Clique no Cinnamoroll">
+            ${renderCinnamorollSVG(m.mascot.id)}
+          </div>
+          <div class="flex-1 text-center sm:text-left space-y-2">
+            <div class="flex flex-wrap items-center justify-center sm:justify-between gap-2">
+              <span class="text-[11px] font-bold uppercase tracking-widest px-3 py-1 rounded-full" style="background: #FFFFFF; color: #426B85; border: 1px solid #A8DDF5;">
+                Cinnamoroll • ${m.mascot.label}
+              </span>
+              <span class="text-xs font-semibold px-3 py-1 rounded-full" style="background: #77C5E8; color: #FFFFFF;">
+                Saúde do cartão: ${m.mascot.healthText}
+              </span>
+            </div>
+            <p class="text-base sm:text-lg font-bold leading-snug" style="color: #426B85;">"${m.mascot.message}"</p>
+            <p class="text-xs opacity-80" style="color: #426B85;">${m.mascot.sceneText} • Orçamento usado: ${m.budgetPct.toFixed(0)}% • Limite livre: ${fmtBRL(m.availableLimit)}</p>
+          </div>
+        </div>
+
         <div class="border rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${badgeColors[m.health.color]}">
           <div>
             <p class="text-xs uppercase tracking-wider font-semibold">Saúde Financeira: ${m.health.status}</p>
@@ -527,7 +779,7 @@
               <div class="py-3 flex items-center justify-between text-sm">
                 <div>
                   <p class="font-medium">${t.description}</p>
-                  <p class="text-xs text-slate-500">${t.category} • ${fmtDate(t.purchaseDate)} • ${t.installmentsCount > 1 ? t.installmentsCount + 'x' : 'À vista'}</p>
+                  <p class="text-xs text-slate-500">${normalizeCategory(t.category)} • ${fmtDate(t.purchaseDate)} • ${t.installmentsCount > 1 ? t.installmentsCount + 'x' : 'À vista'}</p>
                 </div>
                 <span class="font-semibold">${fmtBRL(t.totalAmountCents)}</span>
               </div>`).join("")}
@@ -569,8 +821,9 @@
 
     function renderTransactions() {
       const filtered = state.transactions.filter(t => {
+        const cat = normalizeCategory(t.category);
         if (state.filters.search && !t.description.toLowerCase().includes(state.filters.search.toLowerCase())) return false;
-        if (state.filters.category && t.category !== state.filters.category) return false;
+        if (state.filters.category && cat !== state.filters.category) return false;
         if (state.filters.type && t.purchaseType !== state.filters.type) return false;
         return true;
       });
@@ -601,7 +854,7 @@
                 <tr>
                   <td class="p-4 whitespace-nowrap text-slate-400">${fmtDate(t.purchaseDate)}</td>
                   <td class="p-4 font-medium">${t.description}${t.merchant ? `<span class="block text-xs text-slate-500">${t.merchant}</span>` : ""}</td>
-                  <td class="p-4"><span class="px-2.5 py-1 rounded-lg text-xs bg-slate-100 dark:bg-slate-800">${t.category}</span></td>
+                  <td class="p-4"><span class="px-2.5 py-1 rounded-lg text-xs bg-slate-100 dark:bg-slate-800">${normalizeCategory(t.category)}</span></td>
                   <td class="p-4">${t.installmentsCount > 1 ? `${t.installmentsCount}x de ${fmtBRL(Math.floor(t.totalAmountCents / t.installmentsCount))}` : "À vista"}</td>
                   <td class="p-4 text-right font-semibold">${fmtBRL(t.totalAmountCents)}</td>
                   <td class="p-4 text-right">
@@ -781,6 +1034,7 @@
     }
 
     function renderSettings() {
+      const th = { ...DEFAULT_SETTINGS.mascotThresholds, ...(state.settings.mascotThresholds || {}) };
       return `
         <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 max-w-xl space-y-5">
           <h3 class="font-semibold">Configurações do Cartão e Orçamento</h3>
@@ -809,6 +1063,23 @@
               <label class="block text-xs text-slate-400 mb-1">Ajuste Manual de Limite Utilizado (R$) — positivo soma, negativo subtrai</label>
               <input type="number" step="0.01" name="manualAdj" value="${((state.settings.manualLimitAdjustmentCents || 0) / 100).toFixed(2)}" class="w-full bg-slate-100 dark:bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm" />
             </div>
+            <div class="pt-2 border-t border-slate-200 dark:border-slate-800">
+              <p class="text-xs font-semibold text-slate-400 mb-2">Faixas de Humor do Cinnamoroll (% do orçamento)</p>
+              <div class="grid grid-cols-3 gap-2">
+                <div>
+                  <label class="block text-[11px] text-slate-500 mb-1">Muito feliz até %</label>
+                  <input type="number" min="10" max="90" name="veryHappyMax" value="${th.veryHappyMax}" class="w-full bg-slate-100 dark:bg-slate-800 border border-slate-700 rounded-xl px-2 py-1.5 text-sm" />
+                </div>
+                <div>
+                  <label class="block text-[11px] text-slate-500 mb-1">Feliz até %</label>
+                  <input type="number" min="20" max="95" name="happyMax" value="${th.happyMax}" class="w-full bg-slate-100 dark:bg-slate-800 border border-slate-700 rounded-xl px-2 py-1.5 text-sm" />
+                </div>
+                <div>
+                  <label class="block text-[11px] text-slate-500 mb-1">Neutro até %</label>
+                  <input type="number" min="30" max="100" name="neutralMax" value="${th.neutralMax}" class="w-full bg-slate-100 dark:bg-slate-800 border border-slate-700 rounded-xl px-2 py-1.5 text-sm" />
+                </div>
+              </div>
+            </div>
             <div class="flex justify-between items-center pt-2">
               <button type="button" onclick="exportBackup()" class="text-xs text-blue-500 hover:underline">Baixar Backup JSON</button>
               <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium px-5 py-2 rounded-xl">Salvar Alterações</button>
@@ -817,7 +1088,46 @@
         </div>`;
     }
 
-    // Ações e Firestore (Workspace compartilhado)
+    // Migração silenciosa das categorias antigas no Firestore (sem duplicar)
+    async function migrateLegacyCategoriesIfNeeded() {
+      if (state.migratedCategories) return;
+      const batch = writeBatch(db);
+      let hasChanges = false;
+
+      const oldBudgets = state.settings.categoryBudgets || {};
+      const newBudgets = { ...oldBudgets };
+      Object.entries(CATEGORY_MIGRATION_MAP).forEach(([oldName, newName]) => {
+        if (oldName in newBudgets) {
+          newBudgets[newName] = newBudgets[newName] ?? newBudgets[oldName];
+          delete newBudgets[oldName];
+          hasChanges = true;
+        }
+      });
+      if (hasChanges) {
+        batch.set(doc(db, WORKSPACE_COL, WORKSPACE_ID, "settings", "main"), { categoryBudgets: newBudgets }, { merge: true });
+      }
+
+      state.transactions.forEach(t => {
+        if (CATEGORY_MIGRATION_MAP[t.category]) {
+          batch.update(doc(db, WORKSPACE_COL, WORKSPACE_ID, "transactions", t.id), { category: CATEGORY_MIGRATION_MAP[t.category] });
+          hasChanges = true;
+        }
+      });
+
+      state.installments.forEach(i => {
+        if (CATEGORY_MIGRATION_MAP[i.category]) {
+          batch.update(doc(db, WORKSPACE_COL, WORKSPACE_ID, "installments", i.id), { category: CATEGORY_MIGRATION_MAP[i.category] });
+          hasChanges = true;
+        }
+      });
+
+      state.migratedCategories = true;
+      if (hasChanges) {
+        try { await batch.commit(); } catch (err) { console.warn("Migração de categorias:", err); }
+      }
+    }
+
+    // Ações e Firestore
     window.updateFilter = (k, v) => { state.filters[k] = v; render(); };
 
     document.getElementById("form-tx").addEventListener("submit", async (e) => {
@@ -829,6 +1139,7 @@
       const purchaseDate = fd.get("purchaseDate");
       const firstComp = getFirstCompetence(purchaseDate, state.settings.closingDay, state.settings.dueDay);
       const parts = splitCents(totalAmountCents, count);
+      const category = normalizeCategory(fd.get("category"));
 
       const batch = writeBatch(db);
       const txRef = doc(collection(db, WORKSPACE_COL, WORKSPACE_ID, "transactions"));
@@ -836,7 +1147,7 @@
         description: fd.get("description").trim(),
         totalAmountCents,
         purchaseDate,
-        category: fd.get("category"),
+        category,
         merchant: fd.get("merchant").trim(),
         purchaseType,
         installmentsCount: count,
@@ -850,7 +1161,7 @@
         batch.set(instRef, {
           transactionId: txRef.id,
           description: fd.get("description").trim(),
-          category: fd.get("category"),
+          category,
           installmentNumber: idx + 1,
           totalInstallments: count,
           amountCents,
@@ -915,7 +1226,7 @@
     };
 
     window.updateCategoryBudget = async (cat, val) => {
-      const updated = { ...state.settings.categoryBudgets, [cat]: toCents(val) };
+      const updated = { ...state.settings.categoryBudgets, [normalizeCategory(cat)]: toCents(val) };
       await setDoc(doc(db, WORKSPACE_COL, WORKSPACE_ID, "settings", "main"), { ...state.settings, categoryBudgets: updated }, { merge: true });
     };
 
@@ -928,14 +1239,20 @@
         referenceBudgetCents: toCents(fd.get("refBudget")),
         closingDay: Number(fd.get("closingDay")),
         dueDay: Number(fd.get("dueDay")),
-        manualLimitAdjustmentCents: toCents(fd.get("manualAdj"))
+        manualLimitAdjustmentCents: toCents(fd.get("manualAdj")),
+        mascotThresholds: {
+          veryHappyMax: Number(fd.get("veryHappyMax")) || 50,
+          happyMax: Number(fd.get("happyMax")) || 70,
+          neutralMax: Number(fd.get("neutralMax")) || 85,
+          worriedMax: 100
+        }
       }, { merge: true });
       alert("Configurações salvas!");
     };
 
     window.exportCSV = () => {
       const rows = [["Data","Descrição","Categoria","Tipo","Parcelas","Valor (R$)"]];
-      state.transactions.forEach(t => rows.push([fmtDate(t.purchaseDate), `"${t.description}"`, t.category, t.purchaseType, t.installmentsCount, (t.totalAmountCents / 100).toFixed(2)]));
+      state.transactions.forEach(t => rows.push([fmtDate(t.purchaseDate), `"${t.description}"`, normalizeCategory(t.category), t.purchaseType, t.installmentsCount, (t.totalAmountCents / 100).toFixed(2)]));
       const blob = new Blob([rows.map(r => r.join(",")).join("\n")], { type: "text/csv;charset=utf-8;" });
       const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `meu-controle-${state.selectedMonth}.csv`; a.click();
     };
@@ -982,9 +1299,20 @@
       const snap = await getDoc(settingsRef);
       if (!snap.exists()) await setDoc(settingsRef, DEFAULT_SETTINGS);
 
-      onSnapshot(settingsRef, (s) => { if (s.exists()) { state.settings = { ...DEFAULT_SETTINGS, ...s.data() }; render(); } });
+      onSnapshot(settingsRef, (s) => {
+        if (s.exists()) {
+          const data = s.data();
+          const normalizedBudgets = {};
+          Object.entries({ ...DEFAULT_SETTINGS.categoryBudgets, ...(data.categoryBudgets || {}) }).forEach(([k, v]) => {
+            normalizedBudgets[normalizeCategory(k)] = v;
+          });
+          state.settings = { ...DEFAULT_SETTINGS, ...data, categoryBudgets: normalizedBudgets };
+          render();
+        }
+      });
       onSnapshot(collection(db, WORKSPACE_COL, WORKSPACE_ID, "transactions"), (s) => {
         state.transactions = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (b.purchaseDate || "").localeCompare(a.purchaseDate || ""));
+        migrateLegacyCategoriesIfNeeded();
         render();
       });
       onSnapshot(collection(db, WORKSPACE_COL, WORKSPACE_ID, "installments"), (s) => {
