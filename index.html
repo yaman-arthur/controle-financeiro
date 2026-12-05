@@ -245,13 +245,16 @@
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
     import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-    import { getFirestore, doc, setDoc, getDoc, collection, onSnapshot, writeBatch, addDoc, deleteDoc, updateDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-    import { firebaseConfig, ALLOWED_EMAIL } from "./firebase-config.js";
+    import { getFirestore, doc, setDoc, getDoc, collection, onSnapshot, writeBatch, addDoc, deleteDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+    import { firebaseConfig, ALLOWED_EMAILS } from "./firebase-config.js";
 
     const app = initializeApp(firebaseConfig);
     const auth = getAuth(app);
     const db = getFirestore(app);
     const provider = new GoogleAuthProvider();
+
+    const WORKSPACE_COL = "workspaces";
+    const WORKSPACE_ID = "meu-controle";
 
     const DEFAULT_CATEGORIES = [
       "Alimentação", "Supermercado", "Restaurantes e delivery", "Transporte",
@@ -307,7 +310,7 @@
       const [y, m, d] = purchaseDateIso.split("-").map(Number);
       let offset = 0;
       if (d >= closingDay) offset += 1;
-      if (dueDay < closingDay) offset += 1; // Fatura vence no mês seguinte ao fechamento
+      if (dueDay < closingDay) offset += 1;
       return addMonthsYM(`${y}-${String(m).padStart(2, "0")}`, offset);
     }
 
@@ -338,7 +341,6 @@
       const futureInst = state.installments.filter(i => i.competence > state.selectedMonth && i.status !== "cancelled");
       const futureTotal = futureInst.reduce((acc, i) => acc + i.amountCents, 0);
 
-      // Dias até vencimento e média diária
       const now = new Date();
       const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
       const dayOfMonth = now.getDate();
@@ -350,11 +352,9 @@
       if (nextDue < now) nextDue = new Date(now.getFullYear(), now.getMonth() + 1, state.settings.dueDay);
       const daysToDue = Math.ceil((nextDue - now) / (1000 * 60 * 60 * 24));
 
-      // Gastos por categoria no mês
       const byCategory = {};
       monthInst.forEach(i => { byCategory[i.category] = (byCategory[i.category] || 0) + i.amountCents; });
 
-      // Saúde financeira e alertas
       const alerts = [];
       let health = { status: "Saudável", color: "emerald", reasons: ["Consumo e limite dentro do planejado."] };
       const criticalReasons = [];
@@ -817,7 +817,7 @@
         </div>`;
     }
 
-    // Ações e Firestore
+    // Ações e Firestore (Workspace compartilhado)
     window.updateFilter = (k, v) => { state.filters[k] = v; render(); };
 
     document.getElementById("form-tx").addEventListener("submit", async (e) => {
@@ -831,7 +831,7 @@
       const parts = splitCents(totalAmountCents, count);
 
       const batch = writeBatch(db);
-      const txRef = doc(collection(db, "users", state.user.uid, "transactions"));
+      const txRef = doc(collection(db, WORKSPACE_COL, WORKSPACE_ID, "transactions"));
       batch.set(txRef, {
         description: fd.get("description").trim(),
         totalAmountCents,
@@ -846,7 +846,7 @@
       });
 
       parts.forEach((amountCents, idx) => {
-        const instRef = doc(collection(db, "users", state.user.uid, "installments"));
+        const instRef = doc(collection(db, WORKSPACE_COL, WORKSPACE_ID, "installments"));
         batch.set(instRef, {
           transactionId: txRef.id,
           description: fd.get("description").trim(),
@@ -868,9 +868,9 @@
     window.deleteTransaction = async (txId) => {
       if (!confirm("Excluir esta compra e todas as suas parcelas?")) return;
       const batch = writeBatch(db);
-      batch.delete(doc(db, "users", state.user.uid, "transactions", txId));
+      batch.delete(doc(db, WORKSPACE_COL, WORKSPACE_ID, "transactions", txId));
       state.installments.filter(i => i.transactionId === txId).forEach(i => {
-        batch.delete(doc(db, "users", state.user.uid, "installments", i.id));
+        batch.delete(doc(db, WORKSPACE_COL, WORKSPACE_ID, "installments", i.id));
       });
       await batch.commit();
     };
@@ -878,7 +878,7 @@
     document.getElementById("form-payment").addEventListener("submit", async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
-      await addDoc(collection(db, "users", state.user.uid, "payments"), {
+      await addDoc(collection(db, WORKSPACE_COL, WORKSPACE_ID, "payments"), {
         type: fd.get("type"),
         amountCents: toCents(fd.get("amount")),
         paymentDate: fd.get("paymentDate"),
@@ -891,13 +891,13 @@
 
     window.deletePayment = async (id) => {
       if (!confirm("Remover este registro de pagamento?")) return;
-      await deleteDoc(doc(db, "users", state.user.uid, "payments", id));
+      await deleteDoc(doc(db, WORKSPACE_COL, WORKSPACE_ID, "payments", id));
     };
 
     document.getElementById("form-goal").addEventListener("submit", async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
-      await addDoc(collection(db, "users", state.user.uid, "goals"), {
+      await addDoc(collection(db, WORKSPACE_COL, WORKSPACE_ID, "goals"), {
         name: fd.get("name").trim(),
         goalType: fd.get("goalType"),
         targetAmountCents: toCents(fd.get("target")),
@@ -911,18 +911,18 @@
 
     window.deleteGoal = async (id) => {
       if (!confirm("Excluir esta meta?")) return;
-      await deleteDoc(doc(db, "users", state.user.uid, "goals", id));
+      await deleteDoc(doc(db, WORKSPACE_COL, WORKSPACE_ID, "goals", id));
     };
 
     window.updateCategoryBudget = async (cat, val) => {
       const updated = { ...state.settings.categoryBudgets, [cat]: toCents(val) };
-      await setDoc(doc(db, "users", state.user.uid, "settings", "main"), { ...state.settings, categoryBudgets: updated }, { merge: true });
+      await setDoc(doc(db, WORKSPACE_COL, WORKSPACE_ID, "settings", "main"), { ...state.settings, categoryBudgets: updated }, { merge: true });
     };
 
     window.saveSettings = async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
-      await setDoc(doc(db, "users", state.user.uid, "settings", "main"), {
+      await setDoc(doc(db, WORKSPACE_COL, WORKSPACE_ID, "settings", "main"), {
         ...state.settings,
         totalLimitCents: toCents(fd.get("totalLimit")),
         referenceBudgetCents: toCents(fd.get("refBudget")),
@@ -967,34 +967,35 @@
         lucide.createIcons();
         return;
       }
-      if (ALLOWED_EMAIL && user.email.toLowerCase() !== ALLOWED_EMAIL.toLowerCase()) {
+      const allowed = (ALLOWED_EMAILS || []).map(e => e.toLowerCase());
+      if (allowed.length && !allowed.includes(user.email.toLowerCase())) {
         await signOut(auth);
         const box = document.getElementById("login-error");
-        box.textContent = "Acesso restrito ao proprietário autorizado."; box.classList.remove("hidden");
+        box.textContent = "Acesso restrito aos usuários autorizados."; box.classList.remove("hidden");
         return;
       }
       state.user = user;
       document.getElementById("login-screen").classList.add("hidden");
       document.getElementById("app-shell").classList.remove("hidden");
 
-      const settingsRef = doc(db, "users", user.uid, "settings", "main");
+      const settingsRef = doc(db, WORKSPACE_COL, WORKSPACE_ID, "settings", "main");
       const snap = await getDoc(settingsRef);
       if (!snap.exists()) await setDoc(settingsRef, DEFAULT_SETTINGS);
 
       onSnapshot(settingsRef, (s) => { if (s.exists()) { state.settings = { ...DEFAULT_SETTINGS, ...s.data() }; render(); } });
-      onSnapshot(collection(db, "users", user.uid, "transactions"), (s) => {
+      onSnapshot(collection(db, WORKSPACE_COL, WORKSPACE_ID, "transactions"), (s) => {
         state.transactions = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (b.purchaseDate || "").localeCompare(a.purchaseDate || ""));
         render();
       });
-      onSnapshot(collection(db, "users", user.uid, "installments"), (s) => {
+      onSnapshot(collection(db, WORKSPACE_COL, WORKSPACE_ID, "installments"), (s) => {
         state.installments = s.docs.map(d => ({ id: d.id, ...d.data() }));
         render();
       });
-      onSnapshot(collection(db, "users", user.uid, "payments"), (s) => {
+      onSnapshot(collection(db, WORKSPACE_COL, WORKSPACE_ID, "payments"), (s) => {
         state.payments = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (b.paymentDate || "").localeCompare(a.paymentDate || ""));
         render();
       });
-      onSnapshot(collection(db, "users", user.uid, "goals"), (s) => {
+      onSnapshot(collection(db, WORKSPACE_COL, WORKSPACE_ID, "goals"), (s) => {
         state.goals = s.docs.map(d => ({ id: d.id, ...d.data() }));
         render();
       });
