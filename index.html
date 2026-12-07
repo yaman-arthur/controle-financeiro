@@ -26,7 +26,6 @@
       .no-print { display: none !important; }
       body { background: white !important; color: black !important; }
     }
-    /* Animações suaves do Mascote Cinnamoroll */
     @keyframes cinnaFloat {
       0%, 100% { transform: translateY(0px); }
       50% { transform: translateY(-7px); }
@@ -128,7 +127,6 @@
 
     <!-- CONTEÚDO PRINCIPAL -->
     <div class="flex-1 flex flex-col min-w-0 pb-20 md:pb-0">
-      <!-- TOPBAR -->
       <header class="no-print sticky top-0 z-20 bg-white/80 dark:bg-slate-900/80 backdrop-blur border-b border-slate-200 dark:border-slate-800 px-4 md:px-8 py-3 flex items-center justify-between gap-4">
         <div class="flex items-center gap-3">
           <h2 id="page-title" class="text-lg font-semibold">Dashboard</h2>
@@ -142,7 +140,6 @@
         </div>
       </header>
 
-      <!-- ÁREA DINÂMICA DAS PÁGINAS -->
       <main id="main-content" class="flex-1 p-4 md:p-8 max-w-6xl w-full mx-auto space-y-6"></main>
     </div>
 
@@ -198,7 +195,7 @@
           </div>
         </div>
         <div id="tx-recurring-info" class="hidden text-xs text-blue-400 bg-blue-500/10 border border-blue-500/20 p-3 rounded-xl">
-          Esta assinatura será lançada automaticamente no <strong>mesmo dia de cada mês</strong> pelos próximos 12 meses.
+          Esta assinatura será controlada na aba <strong>Assinaturas</strong> e lançada mensalmente no mesmo dia, sem inflar seus parcelamentos futuros.
         </div>
         <div>
           <label class="block text-xs font-medium text-slate-400 mb-1">Observações</label>
@@ -207,6 +204,32 @@
         <div class="flex justify-end gap-2 pt-2">
           <button type="button" onclick="closeModal('modal-tx')" class="px-4 py-2 rounded-xl text-sm bg-slate-200 dark:bg-slate-800">Cancelar</button>
           <button type="submit" id="btn-submit-tx" class="px-5 py-2 rounded-xl text-sm font-medium bg-blue-600 hover:bg-blue-700 text-white">Salvar Compra</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: ALTERAR LIMITE RÁPIDO -->
+  <div id="modal-limit" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-md p-6 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between">
+        <h3 class="text-lg font-bold">Alterar Limite do Cartão</h3>
+        <button onclick="closeModal('modal-limit')" class="text-slate-400 hover:text-slate-200"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <p class="text-xs text-slate-500 dark:text-slate-400">Atualize o limite total disponível para este cartão sempre que o limite geral da conta sofrer alteração.</p>
+      <form id="form-limit" class="space-y-4">
+        <div>
+          <label class="block text-xs font-medium text-slate-400 mb-1">Novo Limite Total (R$) *</label>
+          <input type="number" step="0.01" min="0" name="totalLimit" id="quick-limit-input" required class="w-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-blue-500" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-400 mb-1">Ajuste Manual do Limite Utilizado (R$)</label>
+          <input type="number" step="0.01" name="manualAdj" id="quick-adj-input" class="w-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-blue-500" />
+          <p class="text-[11px] text-slate-500 mt-1">Opcional: use para sincronizar com o valor exato exibido no app do banco.</p>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeModal('modal-limit')" class="px-4 py-2 rounded-xl text-sm bg-slate-200 dark:bg-slate-800">Cancelar</button>
+          <button type="submit" class="px-5 py-2 rounded-xl text-sm font-medium bg-blue-600 hover:bg-blue-700 text-white">Atualizar Limite</button>
         </div>
       </form>
     </div>
@@ -351,11 +374,11 @@
       payments: [],
       goals: [],
       filters: { search: "", category: "", type: "" },
+      reportIncludeSubscriptions: true,
       charts: {},
       migratedCategories: false
     };
 
-    // Utilitários financeiros e de datas
     const fmtBRL = (cents) => (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
     const fmtDate = (iso) => iso ? iso.split("-").reverse().join("/") : "-";
     const toCents = (val) => Math.round(Number(val || 0) * 100);
@@ -408,8 +431,12 @@
       const monthExpenses = monthInst.reduce((acc, i) => acc + i.amountCents, 0);
       const budgetPct = refBudget > 0 ? (monthExpenses / refBudget) * 100 : 0;
 
-      const futureInst = state.installments.filter(i => i.competence > state.selectedMonth && i.status !== "cancelled");
+      // Parcelas futuras: considera APENAS parcelamentos reais (exclui assinaturas recorrentes)
+      const futureInst = state.installments.filter(i => i.competence > state.selectedMonth && i.status !== "cancelled" && !i.isRecurring);
       const futureTotal = futureInst.reduce((acc, i) => acc + i.amountCents, 0);
+
+      const activeSubscriptions = state.transactions.filter(t => t.purchaseType === "recurring" && t.status !== "cancelled");
+      const monthlySubscriptionsTotal = activeSubscriptions.reduce((acc, t) => acc + t.totalAmountCents, 0);
 
       const now = new Date();
       const isCurrentMonth = state.selectedMonth === now.toISOString().slice(0, 7);
@@ -475,8 +502,8 @@
       return {
         totalLimit, usedLimit, availableLimit, limitPct,
         refBudget, monthExpenses, budgetPct, monthInst,
-        futureTotal, futureInst, daysToDue, dailyRecommended,
-        byCategory, health, alerts, mascot
+        futureTotal, futureInst, activeSubscriptions, monthlySubscriptionsTotal,
+        daysToDue, dailyRecommended, byCategory, health, alerts, mascot
       };
     }
 
@@ -631,12 +658,12 @@
       box.classList.add("anim-pop");
     };
 
-    // Navegação
     const PAGES = [
       { id: "dashboard", label: "Dashboard", icon: "layout-dashboard" },
       { id: "transactions", label: "Movimentações", icon: "receipt" },
       { id: "card", label: "Cartão e Faturas", icon: "credit-card" },
       { id: "installments", label: "Parcelamentos", icon: "calendar-clock" },
+      { id: "subscriptions", label: "Assinaturas", icon: "repeat" },
       { id: "budget", label: "Planejamento", icon: "pie-chart" },
       { id: "goals", label: "Metas", icon: "target" },
       { id: "reports", label: "Relatórios", icon: "bar-chart-3" },
@@ -652,7 +679,7 @@
         </button>
       `).join("");
 
-      const mobileIds = ["dashboard", "transactions", "card", "installments", "settings"];
+      const mobileIds = ["dashboard", "transactions", "installments", "subscriptions", "reports"];
       mNav.innerHTML = PAGES.filter(p => mobileIds.includes(p.id)).map(p => `
         <button onclick="setPage('${p.id}')" class="flex flex-col items-center gap-1 px-2 py-1 ${state.page === p.id ? 'text-blue-500 font-semibold' : 'text-slate-500'}">
           <i data-lucide="${p.icon}" class="w-5 h-5"></i>
@@ -676,13 +703,23 @@
     };
     window.closeModal = (id) => document.getElementById(id).classList.add("hidden");
 
-    window.openNewTransactionModal = () => {
+    window.openQuickLimitModal = () => {
+      document.getElementById("quick-limit-input").value = (state.settings.totalLimitCents / 100).toFixed(2);
+      document.getElementById("quick-adj-input").value = ((state.settings.manualLimitAdjustmentCents || 0) / 100).toFixed(2);
+      openModal("modal-limit");
+    };
+
+    window.openNewTransactionModal = (presetType = "cash") => {
       const form = document.getElementById("form-tx");
       form.reset();
       document.getElementById("tx-id-input").value = "";
-      document.getElementById("modal-tx-title").textContent = "Registrar Compra";
-      document.getElementById("btn-submit-tx").textContent = "Salvar Compra";
+      document.getElementById("modal-tx-title").textContent = presetType === "recurring" ? "Nova Assinatura Recorrente" : "Registrar Compra";
+      document.getElementById("btn-submit-tx").textContent = presetType === "recurring" ? "Salvar Assinatura" : "Salvar Compra";
       form.querySelector("input[name='purchaseDate']").value = new Date().toISOString().slice(0, 10);
+      form.querySelector("select[name='purchaseType']").value = presetType;
+      if (presetType === "recurring") {
+        form.querySelector("select[name='category']").value = "Assinaturas";
+      }
       toggleInstallmentsField();
       openModal("modal-tx");
     };
@@ -692,7 +729,7 @@
       if (!t) return;
       const form = document.getElementById("form-tx");
       document.getElementById("tx-id-input").value = t.id;
-      document.getElementById("modal-tx-title").textContent = "Editar Compra";
+      document.getElementById("modal-tx-title").textContent = t.purchaseType === "recurring" ? "Editar Assinatura" : "Editar Compra";
       document.getElementById("btn-submit-tx").textContent = "Salvar Alterações";
       form.querySelector("input[name='description']").value = t.description || "";
       form.querySelector("input[name='amount']").value = (t.totalAmountCents / 100).toFixed(2);
@@ -713,7 +750,11 @@
       document.getElementById("tx-amount-label").textContent = type === "recurring" ? "Valor Mensal (R$) *" : "Valor Total (R$) *";
     };
 
-    // Renderização das Telas
+    window.toggleReportSubscriptions = (checked) => {
+      state.reportIncludeSubscriptions = checked;
+      render();
+    };
+
     function render() {
       renderNav();
       Object.values(state.charts).forEach(c => c.destroy());
@@ -725,6 +766,7 @@
       else if (state.page === "transactions") el.innerHTML = renderTransactions();
       else if (state.page === "card") el.innerHTML = renderCard(m);
       else if (state.page === "installments") el.innerHTML = renderInstallments(m);
+      else if (state.page === "subscriptions") el.innerHTML = renderSubscriptions(m);
       else if (state.page === "budget") el.innerHTML = renderBudget(m);
       else if (state.page === "goals") el.innerHTML = renderGoals();
       else if (state.page === "reports") el.innerHTML = renderReports(m);
@@ -734,10 +776,13 @@
       if (state.page === "dashboard") initDashboardCharts(m);
     }
 
-    function cardHTML(title, value, sub, accent = "text-slate-900 dark:text-white") {
+    function cardHTML(title, value, sub, accent = "text-slate-900 dark:text-white", actionBtn = "") {
       return `
         <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5">
-          <p class="text-xs font-medium text-slate-500 dark:text-slate-400">${title}</p>
+          <div class="flex items-center justify-between gap-2">
+            <p class="text-xs font-medium text-slate-500 dark:text-slate-400">${title}</p>
+            ${actionBtn}
+          </div>
           <p class="text-2xl font-bold mt-1 ${accent}">${value}</p>
           ${sub ? `<p class="text-xs text-slate-500 mt-1">${sub}</p>` : ""}
         </div>`;
@@ -749,6 +794,7 @@
         amber: "bg-amber-500/10 text-amber-500 border-amber-500/20",
         red: "bg-red-500/10 text-red-500 border-red-500/20"
       };
+      const editLimitBtn = `<button onclick="openQuickLimitModal()" class="text-[11px] text-blue-500 hover:underline font-medium cursor-pointer">Alterar</button>`;
       return `
         <div class="rounded-3xl p-5 sm:p-6 border shadow-sm flex flex-col sm:flex-row items-center gap-5 transition-all"
              style="background: linear-gradient(135deg, #FFFFFF 0%, #CDEEFF 100%); border-color: #A8DDF5; color: #426B85;">
@@ -783,10 +829,10 @@
           </div>`).join("")}</div>` : ""}
 
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          ${cardHTML("Limite Disponível", fmtBRL(m.availableLimit), `de ${fmtBRL(m.totalLimit)} (${(100 - m.limitPct).toFixed(0)}% livre)`, m.availableLimit < 20000 ? "text-red-500" : "text-emerald-500")}
+          ${cardHTML("Limite Disponível", fmtBRL(m.availableLimit), `de ${fmtBRL(m.totalLimit)} (${(100 - m.limitPct).toFixed(0)}% livre)`, m.availableLimit < 20000 ? "text-red-500" : "text-emerald-500", editLimitBtn)}
           ${cardHTML("Limite Utilizado", fmtBRL(m.usedLimit), `${m.limitPct.toFixed(1)}% do limite total`, "text-blue-500")}
           ${cardHTML(`Despesas (${fmtYM(state.selectedMonth)})`, fmtBRL(m.monthExpenses), `${m.budgetPct.toFixed(0)}% do orçamento de ${fmtBRL(m.refBudget)}`)}
-          ${cardHTML("Parcelas Futuras", fmtBRL(m.futureTotal), `Média diária recomendada: ${fmtBRL(m.dailyRecommended)}`)}
+          ${cardHTML("Parcelas Futuras", fmtBRL(m.futureTotal), `Apenas parcelamentos • Assinaturas: ${fmtBRL(m.monthlySubscriptionsTotal)}/mês`)}
         </div>
 
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -811,7 +857,7 @@
               <div class="py-3 flex items-center justify-between text-sm">
                 <div>
                   <p class="font-medium">${t.description}</p>
-                  <p class="text-xs text-slate-500">${normalizeCategory(t.category)} • ${fmtDate(t.purchaseDate)} • ${t.purchaseType === 'recurring' ? 'Recorrente mensal' : t.installmentsCount > 1 ? t.installmentsCount + 'x' : 'À vista'}</p>
+                  <p class="text-xs text-slate-500">${normalizeCategory(t.category)} • ${fmtDate(t.purchaseDate)} • ${t.purchaseType === 'recurring' ? 'Assinatura mensal' : t.installmentsCount > 1 ? t.installmentsCount + 'x' : 'À vista'}</p>
                 </div>
                 <span class="font-semibold">${fmtBRL(t.totalAmountCents)}</span>
               </div>`).join("")}
@@ -911,9 +957,10 @@
     }
 
     function renderCard(m) {
+      const editLimitBtn = `<button onclick="openQuickLimitModal()" class="text-xs text-blue-500 hover:underline font-medium cursor-pointer">Alterar Limite</button>`;
       return `
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-          ${cardHTML("Limite Total", fmtBRL(m.totalLimit), `Fecha dia ${state.settings.closingDay} • Vence dia ${state.settings.dueDay}`)}
+          ${cardHTML("Limite Total", fmtBRL(m.totalLimit), `Fecha dia ${state.settings.closingDay} • Vence dia ${state.settings.dueDay}`, "text-slate-900 dark:text-white", editLimitBtn)}
           ${cardHTML("Limite Comprometido", fmtBRL(m.usedLimit), `${m.limitPct.toFixed(1)}% utilizado`, "text-blue-500")}
           ${cardHTML("Limite Disponível", fmtBRL(m.availableLimit), "Para novas compras", "text-emerald-500")}
         </div>
@@ -924,7 +971,10 @@
               <h3 class="font-semibold">Fatura de ${fmtYM(state.selectedMonth)}</h3>
               <p class="text-xs text-slate-500">Total de lançamentos nesta competência: <strong class="text-slate-200">${fmtBRL(m.monthExpenses)}</strong></p>
             </div>
-            <button onclick="openModal('modal-payment')" class="bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium px-4 py-2 rounded-xl">Registrar Pagamento</button>
+            <div class="flex gap-2">
+              <button onclick="openQuickLimitModal()" class="bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-sm font-medium px-4 py-2 rounded-xl cursor-pointer">Alterar Limite</button>
+              <button onclick="openModal('modal-payment')" class="bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium px-4 py-2 rounded-xl cursor-pointer">Registrar Pagamento</button>
+            </div>
           </div>
           <div class="w-full bg-slate-200 dark:bg-slate-800 rounded-full h-3 overflow-hidden">
             <div class="h-full ${m.limitPct >= 85 ? 'bg-red-500' : m.limitPct >= 65 ? 'bg-amber-500' : 'bg-blue-500'}" style="width:${Math.min(100, m.limitPct)}%"></div>
@@ -951,30 +1001,38 @@
     }
 
     function renderInstallments(m) {
+      // Projeção apenas de compras parceladas (exclui assinaturas recorrentes)
       const next6 = [0, 1, 2, 3, 4, 5].map(o => {
         const ym = addMonthsYM(state.selectedMonth, o);
-        const total = state.installments.filter(i => i.competence === ym && i.status !== "cancelled").reduce((a, b) => a + b.amountCents, 0);
+        const total = state.installments
+          .filter(i => i.competence === ym && i.status !== "cancelled" && !i.isRecurring)
+          .reduce((a, b) => a + b.amountCents, 0);
         return { ym, total };
       });
-      const activeItems = state.transactions
-        .filter(t => (t.installmentsCount > 1 || t.purchaseType === "recurring") && t.status !== "cancelled")
+
+      const activeParceladas = state.transactions
+        .filter(t => t.purchaseType === "installment" && t.installmentsCount > 1 && t.status !== "cancelled")
         .map(t => {
           const insts = state.installments
-            .filter(i => i.transactionId === t.id && i.competence >= state.selectedMonth)
+            .filter(i => i.transactionId === t.id && i.competence >= state.selectedMonth && !i.isRecurring)
             .sort((a, b) => a.competence.localeCompare(b.competence));
           return {
             ...t,
             remainingCount: insts.length,
             remainingTotal: insts.reduce((a, b) => a + b.amountCents, 0),
-            nextComp: insts[0]?.competence,
-            nextChargeDate: insts[0]?.chargeDate
+            nextComp: insts[0]?.competence
           };
         })
         .filter(t => t.remainingCount > 0);
 
       return `
         <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6">
-          <h3 class="text-sm font-semibold mb-4">Projeção Mensal de Compromissos</h3>
+          <div class="flex items-center justify-between mb-4">
+            <div>
+              <h3 class="text-sm font-semibold">Projeção Mensal de Parcelamentos</h3>
+              <p class="text-xs text-slate-500">Exibe apenas compras parceladas (assinaturas ficam separadas na aba Assinaturas).</p>
+            </div>
+          </div>
           <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
             ${next6.map(n => `
               <div class="p-3 rounded-xl bg-slate-100 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800">
@@ -988,16 +1046,56 @@
         <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-x-auto">
           <table class="w-full text-sm text-left">
             <thead class="text-xs text-slate-500 border-b border-slate-200 dark:border-slate-800">
-              <tr><th class="p-4">Compra / Assinatura</th><th class="p-4">Valor Mensal</th><th class="p-4">Status</th><th class="p-4">Próxima Cobrança</th><th class="p-4 text-right">Ainda Comprometido</th></tr>
+              <tr><th class="p-4">Compra Parcelada</th><th class="p-4">Valor Total</th><th class="p-4">Parcela</th><th class="p-4">Restantes</th><th class="p-4">Próxima</th><th class="p-4 text-right">Ainda Comprometido</th></tr>
             </thead>
             <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
-              ${activeItems.length === 0 ? `<tr><td colspan="5" class="p-8 text-center text-slate-500">Nenhum parcelamento ou recorrência ativa a partir desta competência.</td></tr>` : activeItems.map(p => `
+              ${activeParceladas.length === 0 ? `<tr><td colspan="6" class="p-8 text-center text-slate-500">Nenhum parcelamento ativo a partir desta competência.</td></tr>` : activeParceladas.map(p => `
                 <tr>
                   <td class="p-4 font-medium">${p.description}</td>
-                  <td class="p-4">${p.purchaseType === 'recurring' ? fmtBRL(p.totalAmountCents) : fmtBRL(Math.floor(p.totalAmountCents / p.installmentsCount))}</td>
-                  <td class="p-4">${p.purchaseType === 'recurring' ? '<span class="px-2 py-0.5 rounded-md text-xs bg-blue-500/10 text-blue-400">Recorrente</span>' : `${p.remainingCount} de ${p.installmentsCount} restantes`}</td>
-                  <td class="p-4">${p.nextChargeDate ? fmtDate(p.nextChargeDate) : fmtYM(p.nextComp)}</td>
+                  <td class="p-4">${fmtBRL(p.totalAmountCents)}</td>
+                  <td class="p-4">${fmtBRL(Math.floor(p.totalAmountCents / p.installmentsCount))}</td>
+                  <td class="p-4">${p.remainingCount} de ${p.installmentsCount}</td>
+                  <td class="p-4">${fmtYM(p.nextComp)}</td>
                   <td class="p-4 text-right font-semibold text-amber-500">${fmtBRL(p.remainingTotal)}</td>
+                </tr>`).join("")}
+            </tbody>
+          </table>
+        </div>`;
+    }
+
+    function renderSubscriptions(m) {
+      const subs = m.activeSubscriptions;
+      return `
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          ${cardHTML("Total Mensal em Assinaturas", fmtBRL(m.monthlySubscriptionsTotal), `${subs.length} assinatura(s) ativa(s)`, "text-blue-500")}
+          ${cardHTML("Impacto no Orçamento Mensal", `${m.refBudget > 0 ? ((m.monthlySubscriptionsTotal / m.refBudget) * 100).toFixed(1) : 0}%`, `do orçamento de referência (${fmtBRL(m.refBudget)})`)}
+        </div>
+
+        <div class="flex justify-between items-center">
+          <p class="text-xs text-slate-500">Cobranças mensais recorrentes que se repetem todo mês no mesmo dia.</p>
+          <button onclick="openNewTransactionModal('recurring')" class="bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium px-4 py-2 rounded-xl cursor-pointer">+ Nova Assinatura</button>
+        </div>
+
+        <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-x-auto">
+          <table class="w-full text-sm text-left">
+            <thead class="text-xs text-slate-500 border-b border-slate-200 dark:border-slate-800">
+              <tr><th class="p-4">Assinatura</th><th class="p-4">Categoria</th><th class="p-4">Dia da Cobrança</th><th class="p-4 text-right">Valor Mensal</th><th class="p-4 text-right">Ações</th></tr>
+            </thead>
+            <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
+              ${subs.length === 0 ? `<tr><td colspan="5" class="p-8 text-center text-slate-500">Nenhuma assinatura recorrente cadastrada.</td></tr>` : subs.map(s => `
+                <tr>
+                  <td class="p-4 font-medium">${s.description}${s.merchant ? `<span class="block text-xs text-slate-500">${s.merchant}</span>` : ""}</td>
+                  <td class="p-4"><span class="px-2.5 py-1 rounded-lg text-xs bg-slate-100 dark:bg-slate-800">${normalizeCategory(s.category)}</span></td>
+                  <td class="p-4">Todo dia ${s.purchaseDate ? s.purchaseDate.split("-")[2] : "-"}</td>
+                  <td class="p-4 text-right font-semibold">${fmtBRL(s.totalAmountCents)}</td>
+                  <td class="p-4 text-right whitespace-nowrap">
+                    <button onclick="openEditTransactionModal('${s.id}')" class="text-blue-500 hover:bg-blue-500/10 p-1.5 rounded-lg mr-1" title="Editar assinatura">
+                      <i data-lucide="pencil" class="w-4 h-4"></i>
+                    </button>
+                    <button onclick="deleteTransaction('${s.id}')" class="text-red-500 hover:bg-red-500/10 p-1.5 rounded-lg" title="Excluir assinatura">
+                      <i data-lucide="trash-2" class="w-4 h-4"></i>
+                    </button>
+                  </td>
                 </tr>`).join("")}
             </tbody>
           </table>
@@ -1066,11 +1164,31 @@
         </div>`;
     }
 
+    function getReportData(m) {
+      const items = state.reportIncludeSubscriptions
+        ? m.monthInst
+        : m.monthInst.filter(i => !i.isRecurring);
+      const totalMonth = items.reduce((a, b) => a + b.amountCents, 0);
+      const byCat = {};
+      items.forEach(i => {
+        const cat = normalizeCategory(i.category);
+        byCat[cat] = (byCat[cat] || 0) + i.amountCents;
+      });
+      return { items, totalMonth, byCat, futureOnlyInstallments: m.futureTotal };
+    }
+
     function renderReports(m) {
-      const catEntries = Object.entries(m.byCategory).sort((a, b) => b[1] - a[1]);
+      const rep = getReportData(m);
+      const catEntries = Object.entries(rep.byCat).sort((a, b) => b[1] - a[1]);
       return `
         <div class="flex flex-wrap justify-between items-center gap-3 no-print">
-          <h3 class="font-semibold">Relatório de ${fmtYM(state.selectedMonth)}</h3>
+          <div class="flex flex-wrap items-center gap-4">
+            <h3 class="font-semibold">Relatório de ${fmtYM(state.selectedMonth)}</h3>
+            <label class="inline-flex items-center gap-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-3 py-2 rounded-xl cursor-pointer select-none">
+              <input type="checkbox" ${state.reportIncludeSubscriptions ? "checked" : ""} onchange="toggleReportSubscriptions(this.checked)" class="rounded text-blue-600 focus:ring-blue-500" />
+              <span>Incluir assinaturas no relatório</span>
+            </label>
+          </div>
           <div class="flex gap-2">
             <button onclick="exportCSV()" class="bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-sm px-4 py-2 rounded-xl cursor-pointer">Exportar CSV</button>
             <button onclick="exportPDF()" class="bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium px-4 py-2 rounded-xl flex items-center gap-2 cursor-pointer">
@@ -1080,9 +1198,9 @@
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          ${cardHTML(`Total em ${fmtYM(state.selectedMonth)}`, fmtBRL(m.monthExpenses), `${m.monthInst.length} lançamento(s) na competência`)}
+          ${cardHTML(`Total em ${fmtYM(state.selectedMonth)}`, fmtBRL(rep.totalMonth), `${rep.items.length} lançamento(s) ${state.reportIncludeSubscriptions ? "(com assinaturas)" : "(sem assinaturas)"}`)}
           ${cardHTML("Limite Disponível", fmtBRL(m.availableLimit), `${(100 - m.limitPct).toFixed(0)}% livre de ${fmtBRL(m.totalLimit)}`, "text-emerald-500")}
-          ${cardHTML("Compromissos Futuros", fmtBRL(m.futureTotal), "Soma das parcelas/recorrências seguintes")}
+          ${cardHTML("Parcelamentos Futuros", fmtBRL(rep.futureOnlyInstallments), "Somente parcelas futuras (assinaturas excluídas)")}
         </div>
 
         <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6">
@@ -1092,7 +1210,7 @@
               ${catEntries.map(([cat, val]) => `
                 <div class="py-2.5 flex items-center justify-between">
                   <span>${cat}</span>
-                  <span class="font-semibold">${fmtBRL(val)} <span class="text-xs text-slate-500 font-normal">(${m.monthExpenses > 0 ? ((val / m.monthExpenses) * 100).toFixed(0) : 0}%)</span></span>
+                  <span class="font-semibold">${fmtBRL(val)} <span class="text-xs text-slate-500 font-normal">(${rep.totalMonth > 0 ? ((val / rep.totalMonth) * 100).toFixed(0) : 0}%)</span></span>
                 </div>`).join("")}
             </div>`}
         </div>
@@ -1103,11 +1221,11 @@
               <tr><th class="p-4">Descrição</th><th class="p-4">Categoria</th><th class="p-4">Parcela / Tipo</th><th class="p-4 text-right">Valor no Mês</th></tr>
             </thead>
             <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
-              ${m.monthInst.length === 0 ? `<tr><td colspan="4" class="p-8 text-center text-slate-500">Nenhum lançamento nesta competência.</td></tr>` : m.monthInst.map(i => `
+              ${rep.items.length === 0 ? `<tr><td colspan="4" class="p-8 text-center text-slate-500">Nenhum lançamento nesta competência.</td></tr>` : rep.items.map(i => `
                 <tr>
                   <td class="p-4 font-medium">${i.description}</td>
                   <td class="p-4">${normalizeCategory(i.category)}</td>
-                  <td class="p-4">${i.isRecurring ? 'Recorrente' : i.totalInstallments > 1 ? `${i.installmentNumber}/${i.totalInstallments}` : 'À vista'}</td>
+                  <td class="p-4">${i.isRecurring ? 'Assinatura' : i.totalInstallments > 1 ? `${i.installmentNumber}/${i.totalInstallments}` : 'À vista'}</td>
                   <td class="p-4 text-right font-semibold">${fmtBRL(i.amountCents)}</td>
                 </tr>`).join("")}
             </tbody>
@@ -1211,6 +1329,17 @@
     // Ações e Firestore
     window.updateFilter = (k, v) => { state.filters[k] = v; render(); };
 
+    document.getElementById("form-limit").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      await setDoc(doc(db, WORKSPACE_COL, WORKSPACE_ID, "settings", "main"), {
+        ...state.settings,
+        totalLimitCents: toCents(fd.get("totalLimit")),
+        manualLimitAdjustmentCents: toCents(fd.get("manualAdj"))
+      }, { merge: true });
+      closeModal("modal-limit");
+    });
+
     document.getElementById("form-tx").addEventListener("submit", async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
@@ -1229,7 +1358,6 @@
         ? doc(db, WORKSPACE_COL, WORKSPACE_ID, "transactions", editingId)
         : doc(collection(db, WORKSPACE_COL, WORKSPACE_ID, "transactions"));
 
-      // Se for edição, remove parcelas antigas para regenerar sem duplicidade
       if (editingId) {
         state.installments.filter(i => i.transactionId === editingId).forEach(i => {
           batch.delete(doc(db, WORKSPACE_COL, WORKSPACE_ID, "installments", i.id));
@@ -1380,6 +1508,7 @@
       const { jsPDF } = window.jspdf;
       const pdf = new jsPDF();
       const m = computeMetrics();
+      const rep = getReportData(m);
 
       pdf.setFontSize(16);
       pdf.setTextColor(30, 41, 59);
@@ -1387,12 +1516,13 @@
 
       pdf.setFontSize(10);
       pdf.setTextColor(100, 116, 139);
-      pdf.text(`Gerado em ${new Date().toLocaleDateString("pt-BR")} | Limite Total: ${fmtBRL(m.totalLimit)} | Limite Disponivel: ${fmtBRL(m.availableLimit)}`, 14, 25);
-      pdf.text(`Total no Mes: ${fmtBRL(m.monthExpenses)} (${m.budgetPct.toFixed(0)}% do orcamento) | Compromissos Futuros: ${fmtBRL(m.futureTotal)}`, 14, 31);
+      const subLabel = state.reportIncludeSubscriptions ? "Com assinaturas" : "Sem assinaturas";
+      pdf.text(`Gerado em ${new Date().toLocaleDateString("pt-BR")} | ${subLabel} | Limite Disponivel: ${fmtBRL(m.availableLimit)}`, 14, 25);
+      pdf.text(`Total no Mes: ${fmtBRL(rep.totalMonth)} | Parcelamentos Futuros: ${fmtBRL(rep.futureOnlyInstallments)}`, 14, 31);
 
-      const catRows = Object.entries(m.byCategory)
+      const catRows = Object.entries(rep.byCat)
         .sort((a, b) => b[1] - a[1])
-        .map(([cat, val]) => [cat, fmtBRL(val), `${m.monthExpenses > 0 ? ((val / m.monthExpenses) * 100).toFixed(0) : 0}%`]);
+        .map(([cat, val]) => [cat, fmtBRL(val), `${rep.totalMonth > 0 ? ((val / rep.totalMonth) * 100).toFixed(0) : 0}%`]);
 
       pdf.autoTable({
         startY: 38,
@@ -1402,10 +1532,10 @@
         headStyles: { fillColor: [59, 130, 246] }
       });
 
-      const txRows = m.monthInst.map(i => [
+      const txRows = rep.items.map(i => [
         i.description,
         normalizeCategory(i.category),
-        i.isRecurring ? "Recorrente" : i.totalInstallments > 1 ? `${i.installmentNumber}/${i.totalInstallments}` : "A vista",
+        i.isRecurring ? "Assinatura" : i.totalInstallments > 1 ? `${i.installmentNumber}/${i.totalInstallments}` : "A vista",
         fmtBRL(i.amountCents)
       ]);
 
