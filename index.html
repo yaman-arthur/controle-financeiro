@@ -209,18 +209,28 @@
     </div>
   </div>
 
-  <!-- MODAL: ALTERAR LIMITE RÁPIDO -->
+  <!-- MODAL: CONFIGURAR CARTÃO, LIMITE, FECHAMENTO E VENCIMENTO -->
   <div id="modal-limit" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-md p-6 space-y-4 shadow-2xl">
       <div class="flex items-center justify-between">
-        <h3 class="text-lg font-bold">Alterar Limite do Cartão</h3>
+        <h3 class="text-lg font-bold">Configurar Cartão e Limite</h3>
         <button onclick="closeModal('modal-limit')" class="text-slate-400 hover:text-slate-200"><i data-lucide="x" class="w-5 h-5"></i></button>
       </div>
-      <p class="text-xs text-slate-500 dark:text-slate-400">Atualize o limite total disponível para este cartão sempre que o limite geral da conta sofrer alteração.</p>
+      <p class="text-xs text-slate-500 dark:text-slate-400">Altere o limite total, dia de fechamento ou vencimento do cartão sempre que precisar.</p>
       <form id="form-limit" class="space-y-4">
         <div>
-          <label class="block text-xs font-medium text-slate-400 mb-1">Novo Limite Total (R$) *</label>
+          <label class="block text-xs font-medium text-slate-400 mb-1">Limite Total do Cartão (R$) *</label>
           <input type="number" step="0.01" min="0" name="totalLimit" id="quick-limit-input" required class="w-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-blue-500" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium text-slate-400 mb-1">Dia de Fechamento *</label>
+            <input type="number" min="1" max="31" name="closingDay" id="quick-closing-input" required class="w-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-400 mb-1">Dia de Vencimento *</label>
+            <input type="number" min="1" max="31" name="dueDay" id="quick-due-input" required class="w-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
         </div>
         <div>
           <label class="block text-xs font-medium text-slate-400 mb-1">Ajuste Manual do Limite Utilizado (R$)</label>
@@ -229,7 +239,7 @@
         </div>
         <div class="flex justify-end gap-2 pt-2">
           <button type="button" onclick="closeModal('modal-limit')" class="px-4 py-2 rounded-xl text-sm bg-slate-200 dark:bg-slate-800">Cancelar</button>
-          <button type="submit" class="px-5 py-2 rounded-xl text-sm font-medium bg-blue-600 hover:bg-blue-700 text-white">Atualizar Limite</button>
+          <button type="submit" class="px-5 py-2 rounded-xl text-sm font-medium bg-blue-600 hover:bg-blue-700 text-white">Salvar</button>
         </div>
       </form>
     </div>
@@ -364,10 +374,34 @@
       }
     };
 
+    const getTodayIso = () => {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    };
+
+    const addMonthsYM = (ym, offset) => {
+      const [y, m] = ym.split("-").map(Number);
+      const d = new Date(y, m - 1 + offset, 1);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    };
+
+    function getFirstCompetence(purchaseDateIso, closingDay, dueDay) {
+      const [y, m, d] = purchaseDateIso.split("-").map(Number);
+      let offset = 0;
+      if (d >= closingDay) offset += 1;
+      if (dueDay < closingDay) offset += 1;
+      return addMonthsYM(`${y}-${String(m).padStart(2, "0")}`, offset);
+    }
+
+    function getCurrentOpenCompetence(closingDay, dueDay) {
+      return getFirstCompetence(getTodayIso(), closingDay, dueDay);
+    }
+
     const state = {
       user: null,
       page: "dashboard",
-      selectedMonth: new Date().toISOString().slice(0, 7),
+      selectedMonth: getCurrentOpenCompetence(DEFAULT_SETTINGS.closingDay, DEFAULT_SETTINGS.dueDay),
+      userChangedMonth: false,
       settings: { ...DEFAULT_SETTINGS },
       transactions: [],
       installments: [],
@@ -382,11 +416,6 @@
     const fmtBRL = (cents) => (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
     const fmtDate = (iso) => iso ? iso.split("-").reverse().join("/") : "-";
     const toCents = (val) => Math.round(Number(val || 0) * 100);
-    const addMonthsYM = (ym, offset) => {
-      const [y, m] = ym.split("-").map(Number);
-      const d = new Date(y, m - 1 + offset, 1);
-      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-    };
     const addMonthsExactDate = (isoDate, offset) => {
       const [y, m, d] = isoDate.split("-").map(Number);
       const targetFirst = new Date(y, m - 1 + offset, 1);
@@ -399,14 +428,6 @@
       const names = ["Jan","Fev","Mar","Abr","Mai","Jun","Jul","Ago","Set","Out","Nov","Dez"];
       return `${names[Number(m) - 1]}/${y}`;
     };
-
-    function getFirstCompetence(purchaseDateIso, closingDay, dueDay) {
-      const [y, m, d] = purchaseDateIso.split("-").map(Number);
-      let offset = 0;
-      if (d >= closingDay) offset += 1;
-      if (dueDay < closingDay) offset += 1;
-      return addMonthsYM(`${y}-${String(m).padStart(2, "0")}`, offset);
-    }
 
     function splitCents(totalCents, count) {
       const base = Math.floor(totalCents / count);
@@ -431,19 +452,22 @@
       const monthExpenses = monthInst.reduce((acc, i) => acc + i.amountCents, 0);
       const budgetPct = refBudget > 0 ? (monthExpenses / refBudget) * 100 : 0;
 
-      // Parcelas futuras: considera APENAS parcelamentos reais (exclui assinaturas recorrentes)
-      const futureInst = state.installments.filter(i => i.competence > state.selectedMonth && i.status !== "cancelled" && !i.isRecurring);
+      // Parcelas futuras: soma EXCLUSIVAMENTE parcelamentos reais (2x ou mais), sem assinaturas e sem compras à vista
+      const futureInst = state.installments.filter(
+        i => i.competence > state.selectedMonth && i.status !== "cancelled" && !i.isRecurring && (i.totalInstallments || 1) > 1
+      );
       const futureTotal = futureInst.reduce((acc, i) => acc + i.amountCents, 0);
 
       const activeSubscriptions = state.transactions.filter(t => t.purchaseType === "recurring" && t.status !== "cancelled");
       const monthlySubscriptionsTotal = activeSubscriptions.reduce((acc, t) => acc + t.totalAmountCents, 0);
 
       const now = new Date();
-      const isCurrentMonth = state.selectedMonth === now.toISOString().slice(0, 7);
+      const openCompetence = getCurrentOpenCompetence(state.settings.closingDay, state.settings.dueDay);
+      const isCurrentInvoice = state.selectedMonth === openCompetence;
       const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
       const dayOfMonth = now.getDate();
       const daysElapsedPct = (dayOfMonth / daysInMonth) * 100;
-      const paceDiff = isCurrentMonth ? (budgetPct - daysElapsedPct) : 0;
+      const paceDiff = isCurrentInvoice ? (budgetPct - daysElapsedPct) : 0;
       const remainingDays = Math.max(1, daysInMonth - dayOfMonth + 1);
       const dailyRecommended = Math.max(0, refBudget - monthExpenses) / remainingDays;
 
@@ -697,7 +721,7 @@
     window.openModal = (id) => {
       document.getElementById(id).classList.remove("hidden");
       if (id === "modal-payment") {
-        document.querySelector("#form-payment input[name='paymentDate']").value = new Date().toISOString().slice(0, 10);
+        document.querySelector("#form-payment input[name='paymentDate']").value = getTodayIso();
       }
       lucide.createIcons();
     };
@@ -705,6 +729,8 @@
 
     window.openQuickLimitModal = () => {
       document.getElementById("quick-limit-input").value = (state.settings.totalLimitCents / 100).toFixed(2);
+      document.getElementById("quick-closing-input").value = state.settings.closingDay;
+      document.getElementById("quick-due-input").value = state.settings.dueDay;
       document.getElementById("quick-adj-input").value = ((state.settings.manualLimitAdjustmentCents || 0) / 100).toFixed(2);
       openModal("modal-limit");
     };
@@ -715,7 +741,7 @@
       document.getElementById("tx-id-input").value = "";
       document.getElementById("modal-tx-title").textContent = presetType === "recurring" ? "Nova Assinatura Recorrente" : "Registrar Compra";
       document.getElementById("btn-submit-tx").textContent = presetType === "recurring" ? "Salvar Assinatura" : "Salvar Compra";
-      form.querySelector("input[name='purchaseDate']").value = new Date().toISOString().slice(0, 10);
+      form.querySelector("input[name='purchaseDate']").value = getTodayIso();
       form.querySelector("select[name='purchaseType']").value = presetType;
       if (presetType === "recurring") {
         form.querySelector("select[name='category']").value = "Assinaturas";
@@ -733,7 +759,7 @@
       document.getElementById("btn-submit-tx").textContent = "Salvar Alterações";
       form.querySelector("input[name='description']").value = t.description || "";
       form.querySelector("input[name='amount']").value = (t.totalAmountCents / 100).toFixed(2);
-      form.querySelector("input[name='purchaseDate']").value = t.purchaseDate || new Date().toISOString().slice(0, 10);
+      form.querySelector("input[name='purchaseDate']").value = t.purchaseDate || getTodayIso();
       form.querySelector("select[name='category']").value = normalizeCategory(t.category);
       form.querySelector("input[name='merchant']").value = t.merchant || "";
       form.querySelector("select[name='purchaseType']").value = t.purchaseType || "cash";
@@ -957,7 +983,7 @@
     }
 
     function renderCard(m) {
-      const editLimitBtn = `<button onclick="openQuickLimitModal()" class="text-xs text-blue-500 hover:underline font-medium cursor-pointer">Alterar Limite</button>`;
+      const editLimitBtn = `<button onclick="openQuickLimitModal()" class="text-xs text-blue-500 hover:underline font-medium cursor-pointer">Editar</button>`;
       return `
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
           ${cardHTML("Limite Total", fmtBRL(m.totalLimit), `Fecha dia ${state.settings.closingDay} • Vence dia ${state.settings.dueDay}`, "text-slate-900 dark:text-white", editLimitBtn)}
@@ -972,7 +998,7 @@
               <p class="text-xs text-slate-500">Total de lançamentos nesta competência: <strong class="text-slate-200">${fmtBRL(m.monthExpenses)}</strong></p>
             </div>
             <div class="flex gap-2">
-              <button onclick="openQuickLimitModal()" class="bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-sm font-medium px-4 py-2 rounded-xl cursor-pointer">Alterar Limite</button>
+              <button onclick="openQuickLimitModal()" class="bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-sm font-medium px-4 py-2 rounded-xl cursor-pointer">Configurar Cartão</button>
               <button onclick="openModal('modal-payment')" class="bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium px-4 py-2 rounded-xl cursor-pointer">Registrar Pagamento</button>
             </div>
           </div>
@@ -1001,11 +1027,11 @@
     }
 
     function renderInstallments(m) {
-      // Projeção apenas de compras parceladas (exclui assinaturas recorrentes)
+      // Projeção apenas de compras parceladas reais (2x ou mais)
       const next6 = [0, 1, 2, 3, 4, 5].map(o => {
         const ym = addMonthsYM(state.selectedMonth, o);
         const total = state.installments
-          .filter(i => i.competence === ym && i.status !== "cancelled" && !i.isRecurring)
+          .filter(i => i.competence === ym && i.status !== "cancelled" && !i.isRecurring && (i.totalInstallments || 1) > 1)
           .reduce((a, b) => a + b.amountCents, 0);
         return { ym, total };
       });
@@ -1030,7 +1056,7 @@
           <div class="flex items-center justify-between mb-4">
             <div>
               <h3 class="text-sm font-semibold">Projeção Mensal de Parcelamentos</h3>
-              <p class="text-xs text-slate-500">Exibe apenas compras parceladas (assinaturas ficam separadas na aba Assinaturas).</p>
+              <p class="text-xs text-slate-500">Exibe apenas compras parceladas (assinaturas e compras à vista não entram aqui).</p>
             </div>
           </div>
           <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
@@ -1200,7 +1226,7 @@
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
           ${cardHTML(`Total em ${fmtYM(state.selectedMonth)}`, fmtBRL(rep.totalMonth), `${rep.items.length} lançamento(s) ${state.reportIncludeSubscriptions ? "(com assinaturas)" : "(sem assinaturas)"}`)}
           ${cardHTML("Limite Disponível", fmtBRL(m.availableLimit), `${(100 - m.limitPct).toFixed(0)}% livre de ${fmtBRL(m.totalLimit)}`, "text-emerald-500")}
-          ${cardHTML("Parcelamentos Futuros", fmtBRL(rep.futureOnlyInstallments), "Somente parcelas futuras (assinaturas excluídas)")}
+          ${cardHTML("Parcelamentos Futuros", fmtBRL(rep.futureOnlyInstallments), "Somente parcelas futuras (2x ou mais)")}
         </div>
 
         <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6">
@@ -1335,6 +1361,8 @@
       await setDoc(doc(db, WORKSPACE_COL, WORKSPACE_ID, "settings", "main"), {
         ...state.settings,
         totalLimitCents: toCents(fd.get("totalLimit")),
+        closingDay: Number(fd.get("closingDay")),
+        dueDay: Number(fd.get("dueDay")),
         manualLimitAdjustmentCents: toCents(fd.get("manualAdj"))
       }, { merge: true });
       closeModal("modal-limit");
@@ -1559,7 +1587,11 @@
     document.getElementById("tx-category-select").innerHTML = DEFAULT_CATEGORIES.map(c => `<option value="${c}">${c}</option>`).join("");
     const monthInput = document.getElementById("month-selector");
     monthInput.value = state.selectedMonth;
-    monthInput.addEventListener("change", (e) => { state.selectedMonth = e.target.value; render(); });
+    monthInput.addEventListener("change", (e) => {
+      state.userChangedMonth = true;
+      state.selectedMonth = e.target.value;
+      render();
+    });
 
     document.getElementById("btn-theme").addEventListener("click", () => document.documentElement.classList.toggle("dark"));
     document.getElementById("btn-logout").addEventListener("click", () => signOut(auth));
@@ -1600,6 +1632,10 @@
             normalizedBudgets[normalizeCategory(k)] = v;
           });
           state.settings = { ...DEFAULT_SETTINGS, ...data, categoryBudgets: normalizedBudgets };
+          if (!state.userChangedMonth) {
+            state.selectedMonth = getCurrentOpenCompetence(state.settings.closingDay, state.settings.dueDay);
+            monthInput.value = state.selectedMonth;
+          }
           render();
         }
       });
